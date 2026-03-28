@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arbitre Twister</title>
+    <style>
+        /* CSS : Design simple, énorme et très contrasté */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            text-align: center;
+            transition: background-color 0.5s ease;
+            background-color: #f0f0f0;
+            color: #333;
+        }
+
+        .screen { display: none; width: 100%; padding: 20px; box-sizing: border-box; }
+        .active { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+
+        h1 { font-size: 3rem; margin-bottom: 10px; }
+        h2 { font-size: 4rem; margin: 20px 0; text-transform: uppercase; }
+        
+        input { padding: 15px; font-size: 1.2rem; margin: 10px; border-radius: 8px; border: 1px solid #ccc; text-align: center; }
+        button { padding: 15px 30px; font-size: 1.5rem; border: none; border-radius: 10px; cursor: pointer; background-color: #333; color: white; margin: 10px; transition: transform 0.1s; box-shadow: 0 4px 6px rgba(0,0,0,0.2); }
+        button:active { transform: scale(0.95); }
+        
+        #btn-tombe { background-color: #ff3b30; margin-top: 40px; }
+        #timer-display { font-size: 5rem; font-weight: bold; background: rgba(255,255,255,0.8); border-radius: 50%; width: 120px; height: 120px; display: flex; align-items: center; justify-content: center; margin: 20px auto; color: #333;}
+
+        /* Classes pour les couleurs de fond */
+        .bg-rouge { background-color: #ff3b30; color: white; }
+        .bg-bleu { background-color: #007aff; color: white; }
+        .bg-jaune { background-color: #ffcc00; color: #333; }
+        .bg-vert { background-color: #34c759; color: white; }
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen" class="screen active">
+        <h1>Arbitre Twister</h1>
+        <input type="text" id="joueur1" placeholder="Nom du Joueur 1" value="Joueur 1">
+        <input type="text" id="joueur2" placeholder="Nom du Joueur 2" value="Joueur 2">
+        <button onclick="demarrerJeu()">Commencer la partie</button>
+        <button onclick="reinitialiserStorage()" style="background-color: #666; font-size: 1rem;">Réinitialiser la mémoire</button>
+    </div>
+
+    <div id="game-screen" class="screen">
+        <h1 id="nom-joueur"></h1>
+        <h2 id="instruction">Préparez-vous...</h2>
+        <div id="timer-display">20</div>
+        <button id="btn-tombe" onclick="afficherMenuDefaite()">Quelqu'un est tombé !</button>
+    </div>
+
+    <div id="defeat-screen" class="screen">
+        <h1>Aïe ! Qui a craqué ?</h1>
+        <div id="boutons-perdants"></div>
+    </div>
+
+    <div id="end-screen" class="screen">
+        <h1 id="message-victoire"></h1>
+        <button onclick="location.reload()">Rejouer</button>
+    </div>
+
+    <script>
+        // --- DONNÉES DU JEU ---
+        const membres = ["Main droite", "Main gauche", "Pied droit", "Pied gauche"];
+        const couleurs = [
+            { nom: "Rouge", classe: "bg-rouge" },
+            { nom: "Bleu", classe: "bg-bleu" },
+            { nom: "Jaune", classe: "bg-jaune" },
+            { nom: "Vert", classe: "bg-vert" }
+        ];
+
+        let joueurs = [];
+        let indexJoueurActuel = 0;
+        let tempsRestant = 20;
+        let intervalMinuteur;
+        
+        // --- SYNTHÈSE VOCALE ---
+        const synth = window.speechSynthesis;
+        function parler(texte) {
+            if (synth.speaking) { synth.cancel(); } // Coupe la phrase précédente si besoin
+            const utterance = new SpeechSynthesisUtterance(texte);
+            utterance.lang = 'fr-FR';
+            utterance.rate = 1; // Vitesse normale
+            synth.speak(utterance);
+        }
+
+        // --- GESTION DU LOCAL STORAGE (Anti-répétition) ---
+        // Format attendu : { "NomJ1": { "Main droite": "Rouge", ... }, "NomJ2": { ... } }
+        let positionsJoueurs = JSON.parse(localStorage.getItem('twisterPositions')) || {};
+
+        function sauvegarderPositions() {
+            localStorage.setItem('twisterPositions', JSON.stringify(positionsJoueurs));
+        }
+
+        function reinitialiserStorage() {
+            localStorage.removeItem('twisterPositions');
+            positionsJoueurs = {};
+            alert("Mémoire des positions effacée !");
+        }
+
+        // --- LOGIQUE DU JEU ---
+        function changerEcran(idEcran) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(idEcran).classList.add('active');
+        }
+
+        function demarrerJeu() {
+            const j1 = document.getElementById('joueur1').value.trim() || "Joueur 1";
+            const j2 = document.getElementById('joueur2').value.trim() || "Joueur 2";
+            joueurs = [j1, j2];
+
+            // Initialiser les joueurs dans le localStorage s'ils n'y sont pas
+            if (!positionsJoueurs[j1]) positionsJoueurs[j1] = {};
+            if (!positionsJoueurs[j2]) positionsJoueurs[j2] = {};
+
+            // Réveiller l'API vocale (obligatoire lors d'un clic utilisateur)
+            parler("Que la partie commence !");
+
+            changerEcran('game-screen');
+            setTimeout(tourSuivant, 2500); // Laisse le temps à l'intro vocale de se finir
+        }
+
+        function tourSuivant() {
+            clearInterval(intervalMinuteur); // Sécurité
+            tempsRestant = 20;
+            document.getElementById('timer-display').innerText = tempsRestant;
+
+            const joueurActuel = joueurs[indexJoueurActuel];
+            document.getElementById('nom-joueur').innerText = "Au tour de : " + joueurActuel;
+
+            // 1. Tirer un membre au hasard
+            const membreChoisi = membres[Math.floor(Math.random() * membres.length)];
+
+            // 2. Logique Anti-répétition : Trouver une couleur valide
+            const couleurActuelleDuMembre = positionsJoueurs[joueurActuel][membreChoisi];
+            let couleursPossibles = couleurs.filter(c => c.nom !== couleurActuelleDuMembre);
+            
+            // Tirer une couleur parmi celles possibles
+            const couleurChoisie = couleursPossibles[Math.floor(Math.random() * couleursPossibles.length)];
+
+            // 3. Mettre à jour la mémoire et sauvegarder
+            positionsJoueurs[joueurActuel][membreChoisi] = couleurChoisie.nom;
+            sauvegarderPositions();
+
+            // 4. Mettre à jour l'affichage
+            const texteInstruction = `${membreChoisi} sur ${couleurChoisie.nom}`;
+            document.getElementById('instruction').innerText = texteInstruction;
+            
+            // Changer le fond d'écran
+            document.body.className = ''; 
+            document.body.classList.add(couleurChoisie.classe);
+
+            // 5. Annoncer l'instruction à l'oral
+            parler(`${joueurActuel}. ${membreChoisi}, sur ${couleurChoisie.nom}`);
+
+            // 6. Lancer le minuteur
+            lancerMinuteur();
+
+            // Préparer le prochain joueur
+            indexJoueurActuel = (indexJoueurActuel + 1) % joueurs.length;
+        }
+
+        function lancerMinuteur() {
+            intervalMinuteur = setInterval(() => {
+                tempsRestant--;
+                document.getElementById('timer-display').innerText = tempsRestant;
+                
+                // Petit bip à 5 secondes (optionnel mais sympa)
+                if (tempsRestant === 5) parler("5 secondes");
+
+                if (tempsRestant <= 0) {
+                    clearInterval(intervalMinuteur);
+                    tourSuivant(); // Tour automatiquement passé après 20s
+                }
+            }, 1000); // 1000 millisecondes = 1 seconde
+        }
+
+        // --- GESTION DE LA FIN DE PARTIE ---
+        function afficherMenuDefaite() {
+            clearInterval(intervalMinuteur);
+            parler("Stop le minuteur ! Qui est tombé ?");
+            
+            document.body.className = ''; // Remettre le fond neutre
+            
+            const conteneur = document.getElementById('boutons-perdants');
+            conteneur.innerHTML = '';
+            
+            joueurs.forEach(joueur => {
+                const btn = document.createElement('button');
+                btn.innerText = joueur;
+                btn.onclick = () => declarerVainqueur(joueur);
+                conteneur.appendChild(btn);
+            });
+
+            changerEcran('defeat-screen');
+        }
+
+        function declarerVainqueur(perdant) {
+            const vainqueur = joueurs.find(j => j !== perdant);
+            changerEcran('end-screen');
+            
+            const message = `🎊 ${vainqueur} remporte la partie ! 🎊\n(${perdant} s'est effondré)`;
+            document.getElementById('message-victoire').innerText = message;
+            
+            parler(`Dommage ${perdant}. Félicitations à ${vainqueur} qui gagne la partie !`);
+            
+            // On nettoie le localStorage pour que la prochaine partie commence à zéro
+            reinitialiserStorage(); 
+        }
+    </script>
+</body>
+  </html>
+  
